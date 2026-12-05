@@ -1,0 +1,37 @@
+name: sim-check-linux
+run-name: sc-${{ inputs.runner }}-${{ inputs.tag }}
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        required: true
+        default: xenoci-2vcpu-ubuntu-2404
+      tag:
+        default: a
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: host
+        run: |
+          echo "SC_START $(date -u +%FT%TZ) runner=$RUNNER_NAME nproc=$(nproc)"
+          free -m | head -2; df -h / | tail -1
+      - uses: actions/cache@v4
+        with:
+          path: ~/.sc-cache
+          key: sc-cache-${{ inputs.runner }}-v1
+      - name: cache-content
+        run: |
+          if [ -f ~/.sc-cache/stamp ]; then echo "SC_CACHE_HIT $(cat ~/.sc-cache/stamp)"; else echo SC_CACHE_MISS; mkdir -p ~/.sc-cache; head -c 20000000 /dev/urandom > ~/.sc-cache/blob; date -u +%FT%TZ > ~/.sc-cache/stamp; fi
+      - name: docker-build
+        run: |
+          mkdir -p /tmp/sc && cd /tmp/sc
+          printf 'FROM ubuntu:24.04\nRUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && rm -rf /var/lib/apt/lists/*\nRUN echo sim-check-layer > /layer\n' > Dockerfile
+          s=$(date +%s); docker build --progress=plain -t sc-img . 2>&1 | grep -E 'CACHED|DONE|ERROR|naming' | tail -20; echo "SC_DOCKER_BUILD_S=$(( $(date +%s)-s ))"
+          docker run --rm sc-img cat /layer
+      - name: done
+        run: echo "SC_PASS $(date -u +%FT%TZ)"
